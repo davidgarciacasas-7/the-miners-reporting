@@ -282,7 +282,7 @@ td.num{font-family:'IBM Plex Mono',monospace;text-align:right;}
     <div class="brand">
       <h1 style="font-size:16px;">The Miners Plaza de España</h1>
       <small>Reporting · Plaza de España</small>
-      <div style="margin-top:6px;font-size:10px;color:var(--text-muted);font-family:'IBM Plex Mono',monospace;">v2026-07-25.341</div>
+      <div style="margin-top:6px;font-size:10px;color:var(--text-muted);font-family:'IBM Plex Mono',monospace;">v2026-07-25.342</div>
     </div>
     <div class="nav-item active" data-tab="ventas"><span class="dot"></span>Ventas</div>
     <div class="nav-item" data-tab="tickets"><span class="dot"></span>Tickets</div>
@@ -3634,6 +3634,13 @@ function setExcluirPropinasCobradasCaja(v){ localStorage.setItem('miners_caja_ex
 function cajaIngresoAjustado(totalIncome, monthStr){
   if(!getExcluirPropinasCobradasCaja()) return totalIncome;
   return totalIncome - cajaPropinasDelMes(monthStr, 'cobrada');
+}
+/* gasto de un mes de Caja (negativo, igual que totalExpense), descontando las propinas
+   PAGADAS de ese mes si el interruptor "Excluir propinas de esa categoría" está activado
+   y hay categoría de nóminas elegida — mismo criterio que usa Tendencias. */
+function cajaGastoAjustado(totalExpense, monthStr){
+  if(!getExcluirPropinasNominaCaja() || !getCajaCategoriaNomina() || !monthStr) return totalExpense;
+  return Math.min(0, totalExpense + cajaPropinasDelMes(monthStr, 'pagada'));
 }
 function setExcluirFueraHorario(v){ localStorage.setItem('miners_excluir_fuera_horario', v?'true':'false'); }
 function franjaOrderNegocioFiltrado(){
@@ -9263,14 +9270,14 @@ async function calcularCajaSerieMensual(desde, hasta, tipo){
   const mesesFiltrados = STATE.caja.savedMonths.filter(m=> m.month>=desde.slice(0,7) && m.month<=hasta.slice(0,7));
   const labels = mesesFiltrados.map(m=>m.title||m.month);
   const data = mesesFiltrados.map(m=>{
-    if(tipo==='gastos') return +Math.abs(m.totalExpense).toFixed(2);
+    if(tipo==='gastos') return +Math.abs(cajaGastoAjustado(m.totalExpense,m.month)).toFixed(2);
     if(tipo==='ingresos') return +cajaSquareIncomeDeMes(m).toFixed(2);
     if(tipo==='balancePct'){
-      const balance = cajaIngresoAjustado(m.totalIncome,m.month) + m.totalExpense;
+      const balance = cajaIngresoAjustado(m.totalIncome,m.month) + cajaGastoAjustado(m.totalExpense,m.month);
       const ventasNetas = ventasNetasDelMes(m);
       return ventasNetas>0 ? +(balance/ventasNetas*100).toFixed(1) : 0;
     }
-    return +(cajaIngresoAjustado(m.totalIncome,m.month) + m.totalExpense).toFixed(2);
+    return +(cajaIngresoAjustado(m.totalIncome,m.month) + cajaGastoAjustado(m.totalExpense,m.month)).toFixed(2);
   });
   return { labels, data };
 }
@@ -10292,7 +10299,7 @@ document.getElementById('reExportPdfBtn').addEventListener('click', async ()=>{
     const monthStr = b.dateMin.slice(0,7);
     const entry = STATE.caja.savedMonths.find(m=>m.month===monthStr);
     if(!entry) return 0;
-    return cajaIngresoAjustado(entry.totalIncome, entry.month) + entry.totalExpense;
+    return cajaIngresoAjustado(entry.totalIncome, entry.month) + cajaGastoAjustado(entry.totalExpense, entry.month);
   });
   // ventas netas del POS por mes — se usan como denominador de los % de EBITDA y de Flujo
   // de caja de aquí abajo (distinto de "Ventas brutas totales", que es antes de descuentos)
@@ -14331,9 +14338,11 @@ function renderCajaCheckBarsKpis(){
   const toCatCount = cajaToCat().gastos.length + cajaToCat().ingresos.length;
   const monthStrSesion = (c.balanceMonth && c.balanceYear) ? (c.balanceYear+'-'+c.balanceMonth.padStart(2,'0')) : '';
   const ingresoAjustado = cajaIngresoAjustado(c.data.totalIncome, monthStrSesion);
-  const bal = ingresoAjustado + c.data.totalExpense;
+  const gastoAjustado = cajaGastoAjustado(c.data.totalExpense, monthStrSesion);
+  const gastoSinPropinas = getExcluirPropinasNominaCaja() && getCajaCategoriaNomina() && monthStrSesion;
+  const bal = ingresoAjustado + gastoAjustado;
   const kpis = [
-    ['Gasto Total', cajaFmt(Math.abs(c.data.totalExpense)), 'var(--copper)'],
+    ['Gasto Total'+(gastoSinPropinas?' (sin propinas)':''), cajaFmt(Math.abs(gastoAjustado)), 'var(--copper)'],
     ['Ingresos'+(getExcluirPropinasCobradasCaja()&&monthStrSesion?' (sin propinas)':''), cajaFmt(ingresoAjustado), 'var(--positive)'],
     ['Balance', cajaFmt(bal), bal>=0?'var(--positive)':'var(--negative)'],
     ['Movimientos', c.data.movements.length, '#241B12'],
@@ -14666,7 +14675,8 @@ function renderCajaBalancesTab(el){
     </div>`;
   el.innerHTML = revisionHtml + [...c.savedMonths].reverse().map(m=>{
     const ingresoAjustado = cajaIngresoAjustado(m.totalIncome, m.month);
-    const bal = ingresoAjustado + m.totalExpense;
+    const gastoAjustadoM = cajaGastoAjustado(m.totalExpense, m.month);
+    const bal = ingresoAjustado + gastoAjustadoM;
     const hayDiferencia = Math.abs(m.diferenciaSocios||0)>=0.005;
     // movimientos cuya fecha valor real (campo .month, por fila) no coincide con el mes
     // de este balance — restos de extractos donde el banco incluyó algún día de otro mes.
@@ -14683,7 +14693,7 @@ function renderCajaBalancesTab(el){
       <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
         <div><div style="color:var(--copper);font-weight:700;font-size:17px;">${m.title||m.month}</div><p class="hint" style="margin-top:2px;">Guardado: ${new Date(m.savedAt).toLocaleDateString('es-ES')}</p></div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-          <span style="color:var(--negative);font-family:monospace;font-size:13px;font-weight:700;">↓ ${cajaFmt(Math.abs(m.totalExpense))}</span>
+          <span style="color:var(--negative);font-family:monospace;font-size:13px;font-weight:700;">↓ ${cajaFmt(Math.abs(gastoAjustadoM))}${gastoAjustadoM!==m.totalExpense?' <span class="hint" style="font-weight:400;">(sin propinas)</span>':''}</span>
           <span style="color:var(--positive);font-family:monospace;font-size:13px;font-weight:700;">↑ ${cajaFmt(ingresoAjustado)}${getExcluirPropinasCobradasCaja()?' <span class="hint" style="font-weight:400;">(sin propinas)</span>':''}</span>
           <span style="color:${bal>=0?'var(--positive)':'var(--negative)'};font-family:monospace;font-size:13px;font-weight:700;">${cajaFmt(bal)}</span>
           <button class="btn secondary" data-caja-editar-mes="${m.month}" style="padding:6px 12px;font-size:12px;">Editar</button>
@@ -16780,7 +16790,7 @@ function cajaExportTab(tabId, format){
     if(tabId==='movimientos' || tabId==='categorizar'){
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet((c.data?.movements||[]).map(m=>({Mes:m.month,Concepto:m.concept,Importe:m.amount,Categoría:m.category,Tipo:m.amount<0?'Gasto':'Ingreso'}))), 'Movimientos');
     } else if(tabId==='balances'){
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(c.savedMonths.map(m=>{ const ing=cajaIngresoAjustado(m.totalIncome,m.month); return {Mes:m.title||m.month, Gastos:Math.abs(m.totalExpense).toFixed(2), Ingresos:ing.toFixed(2), Balance:(ing+m.totalExpense).toFixed(2)}; })), 'Balances');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(c.savedMonths.map(m=>{ const ing=cajaIngresoAjustado(m.totalIncome,m.month); return {Mes:m.title||m.month, Gastos:Math.abs(cajaGastoAjustado(m.totalExpense,m.month)).toFixed(2), Ingresos:ing.toFixed(2), Balance:(ing+cajaGastoAjustado(m.totalExpense,m.month)).toFixed(2)}; })), 'Balances');
     } else if(tabId==='proveedores'){
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(c.savedProviders.map(p=>({Proveedor:p.prov, Categoría:p.cat}))), 'Proveedores');
     } else {
@@ -16797,7 +16807,7 @@ function cajaExportTab(tabId, format){
     }
     if(tabId==='balances'){
       html += '<table><tr><th>Mes</th><th class="r">Gastos</th><th class="r">Ingresos</th><th class="r">Balance</th></tr>';
-      c.savedMonths.forEach(m=>{ const ing=cajaIngresoAjustado(m.totalIncome,m.month); const b=ing+m.totalExpense; html += '<tr><td>'+(m.title||m.month)+'</td><td class="r">'+cajaFmt(Math.abs(m.totalExpense))+'</td><td class="r">'+cajaFmt(ing)+'</td><td class="r">'+cajaFmt(b)+'</td></tr>'; });
+      c.savedMonths.forEach(m=>{ const ing=cajaIngresoAjustado(m.totalIncome,m.month); const ge=cajaGastoAjustado(m.totalExpense,m.month); const b=ing+ge; html += '<tr><td>'+(m.title||m.month)+'</td><td class="r">'+cajaFmt(Math.abs(ge))+'</td><td class="r">'+cajaFmt(ing)+'</td><td class="r">'+cajaFmt(b)+'</td></tr>'; });
       html += '</table>';
     }
     if(tabId==='proveedores'){
