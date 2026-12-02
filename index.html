@@ -282,7 +282,7 @@ td.num{font-family:'IBM Plex Mono',monospace;text-align:right;}
     <div class="brand">
       <h1 style="font-size:16px;">The Miners Plaza de España</h1>
       <small>Reporting · Plaza de España</small>
-      <div style="margin-top:6px;font-size:10px;color:var(--text-muted);font-family:'IBM Plex Mono',monospace;">v2026-07-25.340</div>
+      <div style="margin-top:6px;font-size:10px;color:var(--text-muted);font-family:'IBM Plex Mono',monospace;">v2026-07-25.341</div>
     </div>
     <div class="nav-item active" data-tab="ventas"><span class="dot"></span>Ventas</div>
     <div class="nav-item" data-tab="tickets"><span class="dot"></span>Tickets</div>
@@ -298,6 +298,7 @@ td.num{font-family:'IBM Plex Mono',monospace;text-align:right;}
     <div class="nav-item" data-tab="simop"><span class="dot"></span>Simulación Operacional</div>
     <div class="nav-item" data-tab="recetario"><span class="dot"></span>Recetario</div>
     <div class="nav-item" data-tab="inventarios"><span class="dot"></span>Inventarios</div>
+    <div class="nav-item" data-tab="cierres"><span class="dot"></span>Cierres de local</div>
     <div class="nav-item" data-tab="rotacion"><span class="dot"></span>Rotación de Stock</div>
     <div class="nav-item" data-tab="performance"><span class="dot"></span>Performance del equipo</div>
     <div class="nav-item" data-tab="rentabilidad"><span class="dot"></span>Rentabilidad por franja</div>
@@ -1491,6 +1492,31 @@ Bowl de acai,Acai,150,g</pre>
       </div>
 
       <!-- VACACIONES Y HORAS EXTRAS -->
+      <div class="tabpanel" id="tab-cierres">
+        <div class="card" style="margin-bottom:14px;">
+          <h3>Registro de cierres</h3>
+          <p class="hint" style="margin-bottom:10px;">Cada vez que un empleado firma la checklist de cierre en la app de empleados queda aquí, con la fecha y hora del servidor. Es solo consulta: desde aquí no se puede modificar ni borrar nada.</p>
+          <div class="subfilter" style="margin-bottom:0;align-items:flex-end;">
+            <div><label style="font-size:10.5px;text-transform:uppercase;letter-spacing:.8px;color:var(--text-muted);display:block;margin-bottom:3px;">Desde</label><input type="date" id="cierresDesde" style="background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:5px 8px;font-size:12px;"></div>
+            <div><label style="font-size:10.5px;text-transform:uppercase;letter-spacing:.8px;color:var(--text-muted);display:block;margin-bottom:3px;">Hasta</label><input type="date" id="cierresHasta" style="background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:5px 8px;font-size:12px;"></div>
+            <div><label style="font-size:10.5px;text-transform:uppercase;letter-spacing:.8px;color:var(--text-muted);display:block;margin-bottom:3px;">Empleado</label><select id="cierresEmpleado"><option value="">Todos</option></select></div>
+            <div><label style="font-size:10.5px;text-transform:uppercase;letter-spacing:.8px;color:var(--text-muted);display:block;margin-bottom:3px;">Estado</label><select id="cierresEstado"><option value="">Todos</option><option value="completo">Completos</option><option value="pendiente">Con pendientes</option></select></div>
+            <button class="btn secondary" id="cierresRecargarBtn" style="padding:5px 10px;font-size:12px;">↻ Actualizar</button>
+            <button class="btn secondary" id="cierresCsvBtn" style="padding:5px 10px;font-size:12px;">⬇ CSV</button>
+          </div>
+        </div>
+        <div id="cierresAviso" class="hint" style="display:none;margin-bottom:12px;color:var(--negative);"></div>
+        <div class="card" style="margin-bottom:14px;">
+          <h3>Resumen</h3>
+          <div id="cierresResumen" style="display:flex;flex-wrap:wrap;gap:10px;"></div>
+          <div id="cierresSinFirma" style="margin-top:10px;font-size:12.5px;"></div>
+        </div>
+        <div class="card">
+          <h3>Firmas</h3>
+          <table id="tablaCierres"><thead><tr><th>Fecha</th><th>Hora</th><th>Empleado</th><th>Estado</th><th>Pendientes</th><th>Nota</th></tr></thead><tbody></tbody></table>
+        </div>
+      </div>
+
       <div class="tabpanel" id="tab-vacaciones">
         <div class="card" style="margin-bottom:14px;">
           <h3>Empleados</h3>
@@ -3303,7 +3329,7 @@ document.querySelectorAll('.nav-item').forEach(item=>{
     item.classList.add('active');
     document.querySelectorAll('.tabpanel').forEach(p=>p.classList.remove('active'));
     document.getElementById('tab-'+item.dataset.tab).classList.add('active');
-    const titles = { ventas:['Ventas','Evolución de ventas por periodo, franja horaria y día de la semana'], tickets:['Tickets','Número de tickets y ticket medio'], productos:['Productos & categorías','Ranking de artículos y ventas por categoría'], clientes:['Clientes','Nuevo, repetido y con tarjeta de fidelidad'], pnl:['PNL','Cuenta de resultados: ingresos y costes por periodo'], costes:['Costes','COGS (coste de producto) y otros costes recurrentes'], caja:['Análisis de Caja','Gestión de movimientos bancarios y balances mensuales'], mermas:['Mermas','Registro de mermas de los empleados'], produccion:['Producción','Lo pedido vs lo completado, semana a semana y producto a producto'], ajustedemanda:['Ajuste de demanda','% manual de más o menos consumo esperado, por franja y tipo de día'], simulacion:['Simulación Rentabilidad','Ingresos, costes y beneficio resultante, a modo de escenario'], simop:['Simulación Operacional','Bebidas y tickets simulados por barista y hora, con una plantilla de prueba'], recetario:['Recetario','Recetas de brunch con sus ingredientes y cantidades'], inventarios:['Inventarios','Stock y pedidos por producto y fecha (los mismos de la app de empleados)'], rotacion:['Rotación de Stock','Consumo teórico de ingredientes según las ventas reales'], performance:['Performance del equipo','Fidelidad nueva y tickets con algo más que bebida'], rentabilidad:['Rentabilidad por franja','Ventas − COGS − coste laboral, por franja horaria'], rendimiento:['Rendimiento operacional','Bebidas y tickets por barista y por hora'], resumenejecutivo:['Resumen Ejecutivo','Tendencias mensuales para compartir con inversores'], vacaciones:['Vacaciones y horas extras','Histórico por empleado'], facturas:['Facturas','Crea, guarda y exporta facturas en PDF'], historico:['Subir datos','Importa tus exports semanales de Square'], config:['Configuración','Conexión con el almacenamiento compartido'] };
+    const titles = { ventas:['Ventas','Evolución de ventas por periodo, franja horaria y día de la semana'], tickets:['Tickets','Número de tickets y ticket medio'], productos:['Productos & categorías','Ranking de artículos y ventas por categoría'], clientes:['Clientes','Nuevo, repetido y con tarjeta de fidelidad'], pnl:['PNL','Cuenta de resultados: ingresos y costes por periodo'], costes:['Costes','COGS (coste de producto) y otros costes recurrentes'], caja:['Análisis de Caja','Gestión de movimientos bancarios y balances mensuales'], mermas:['Mermas','Registro de mermas de los empleados'], produccion:['Producción','Lo pedido vs lo completado, semana a semana y producto a producto'], ajustedemanda:['Ajuste de demanda','% manual de más o menos consumo esperado, por franja y tipo de día'], simulacion:['Simulación Rentabilidad','Ingresos, costes y beneficio resultante, a modo de escenario'], simop:['Simulación Operacional','Bebidas y tickets simulados por barista y hora, con una plantilla de prueba'], recetario:['Recetario','Recetas de brunch con sus ingredientes y cantidades'], inventarios:['Inventarios','Stock y pedidos por producto y fecha (los mismos de la app de empleados)'], cierres:['Cierres de local','Quién firmó la checklist de cierre, a qué hora y qué dejó pendiente (registros de la app de empleados)'], rotacion:['Rotación de Stock','Consumo teórico de ingredientes según las ventas reales'], performance:['Performance del equipo','Fidelidad nueva y tickets con algo más que bebida'], rentabilidad:['Rentabilidad por franja','Ventas − COGS − coste laboral, por franja horaria'], rendimiento:['Rendimiento operacional','Bebidas y tickets por barista y por hora'], resumenejecutivo:['Resumen Ejecutivo','Tendencias mensuales para compartir con inversores'], vacaciones:['Vacaciones y horas extras','Histórico por empleado'], facturas:['Facturas','Crea, guarda y exporta facturas en PDF'], historico:['Subir datos','Importa tus exports semanales de Square'], config:['Configuración','Conexión con el almacenamiento compartido'] };
     const tituloActual = titles[item.dataset.tab] || [item.dataset.tab, ''];
     document.getElementById('pageTitle').textContent = tituloActual[0];
     document.getElementById('pageSub').textContent = tituloActual[1];
@@ -3352,6 +3378,7 @@ document.querySelectorAll('.nav-item').forEach(item=>{
       renderHistorialPlantillasSimop();
     }
     if(item.dataset.tab==='inventarios') eqInvInit();
+    if(item.dataset.tab==='cierres') cierresInit();
     if(item.dataset.tab==='resumenejecutivo') renderResumenEjecutivo();
     if(item.dataset.tab==='recetario') renderRecetario();
     if(item.dataset.tab==='rotacion'){
@@ -12728,6 +12755,84 @@ document.getElementById('vacEmpNuevoBtn').addEventListener('click', async ()=>{
     toast('Empleado añadido.');
   }catch(e){ toast('Error: '+e.message, true); }
 });
+/* =========================================================
+   CIERRES DE LOCAL — solo lectura
+   Registros de la checklist de cierre que firman los empleados en su app (tabla equipo_cierres, ver cierres.sql).
+   La fecha y la hora las pone el servidor al guardar. Aquí solo se consultan: no hay ninguna opción de editar ni borrar.
+   ========================================================= */
+const CIERRES = { datos:[], cargado:false, abiertos:new Set(), error:null };
+function cierresHora(iso){ try{ return new Date(iso).toLocaleTimeString('es-ES',{ timeZone:'Europe/Madrid', hour:'2-digit', minute:'2-digit' }); }catch(e){ return ''; } }
+function cierresFechaLarga(iso){ return new Date(iso+'T12:00:00Z').toLocaleDateString('es-ES',{ timeZone:'UTC', weekday:'short', day:'numeric', month:'short', year:'numeric' }); }
+function cierresSumarDias(iso, n){ const d = new Date(iso+'T12:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); }
+async function cierresInit(){
+  const d = document.getElementById('cierresDesde'), h = document.getElementById('cierresHasta');
+  if(!h.value){ h.value = fechaLocalISO(new Date()); }
+  if(!d.value){ d.value = cierresSumarDias(h.value, -29); }
+  await cargarCierres();
+}
+async function cargarCierres(){
+  const aviso = document.getElementById('cierresAviso'); aviso.style.display = 'none';
+  try{
+    CIERRES.datos = await sbList('equipo_cierres', 'select=*&order=registrado_en.desc&limit=3000');
+    CIERRES.cargado = true; CIERRES.error = null;
+  }catch(e){
+    CIERRES.datos = []; CIERRES.error = e;
+    const st = (String(e.message).match(/\((\d+)\)/)||[])[1];
+    aviso.textContent = (st==='404' ? 'Todavía no existe la tabla de cierres: hay que ejecutar cierres.sql en Supabase (una sola vez).' : (st==='401' || st==='403') ? 'Sin permiso para leer los cierres: inicia sesión de nuevo o revisa que cierres.sql esté ejecutado.' : 'No se pudieron cargar los cierres: '+e.message);
+    aviso.style.display = 'block';
+  }
+  const sel = document.getElementById('cierresEmpleado'), previo = sel.value;
+  const nombres = [...new Set(CIERRES.datos.map(c=>c.empleado))].sort((a,b)=>a.localeCompare(b,'es'));
+  sel.innerHTML = '<option value="">Todos</option>'+nombres.map(n=>'<option value="'+escapeHtml(n)+'">'+escapeHtml(n)+'</option>').join('');
+  if(nombres.includes(previo)) sel.value = previo;
+  renderCierres();
+}
+function cierresFiltrados(){
+  const d = document.getElementById('cierresDesde').value, h = document.getElementById('cierresHasta').value;
+  const emp = document.getElementById('cierresEmpleado').value, est = document.getElementById('cierresEstado').value;
+  return CIERRES.datos.filter(c=>(!d || c.fecha>=d) && (!h || c.fecha<=h) && (!emp || c.empleado===emp) && (!est || (est==='completo' ? c.completo : !c.completo)));
+}
+function renderCierres(){
+  const tbody = document.querySelector('#tablaCierres tbody'); if(!tbody) return;
+  const lista = cierresFiltrados();
+  const d = document.getElementById('cierresDesde').value, h = document.getElementById('cierresHasta').value;
+  const hoy = fechaLocalISO(new Date());
+  const porDia = new Set(CIERRES.datos.map(c=>c.fecha));
+  const primera = CIERRES.datos.length ? CIERRES.datos.reduce((m,c)=>c.fecha<m?c.fecha:m, CIERRES.datos[0].fecha) : null;
+  const dias = new Set(lista.map(c=>c.fecha)).size;
+  const conPend = lista.filter(c=>!c.completo).length;
+  const sinFirma = [];
+  if(primera && d && h){ for(let f = (d>primera?d:primera); f<=h && f<=hoy; f = cierresSumarDias(f,1)){ if(!porDia.has(f) && f!==hoy) sinFirma.push(f); } }
+  const chip = (txt,col)=>'<div style="background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:8px 14px;"><div style="font-size:20px;font-weight:700;color:'+col+';">'+txt[0]+'</div><div class="hint" style="margin:0;">'+txt[1]+'</div></div>';
+  document.getElementById('cierresResumen').innerHTML = chip([lista.length,'firmas'],'var(--text)')+chip([dias,'días con firma'],'var(--positive)')+chip([conPend,'con pendientes'],conPend?'var(--negative)':'var(--text)')+chip([sinFirma.length,'días sin firma'],sinFirma.length?'var(--negative)':'var(--text)');
+  document.getElementById('cierresSinFirma').innerHTML = sinFirma.length ? '<b style="color:var(--negative);">Días sin firma:</b> '+sinFirma.slice().reverse().map(f=>escapeHtml(cierresFechaLarga(f))).join(' · ') : (primera ? '<span class="hint">Todos los días del periodo tienen firma. 🎉</span>' : '');
+  if(!lista.length){ tbody.innerHTML = '<tr><td colspan="6" class="hint">'+(CIERRES.error ? 'Sin datos.' : 'No hay cierres firmados con estos filtros.')+'</td></tr>'; return; }
+  tbody.innerHTML = lista.map(c=>{
+    const abierto = CIERRES.abiertos.has(c.id);
+    let fila = '<tr data-cierre-id="'+escapeHtml(c.id)+'" style="cursor:pointer;"><td>'+escapeHtml(cierresFechaLarga(c.fecha))+'</td><td>'+escapeHtml(cierresHora(c.registrado_en))+'</td><td>'+escapeHtml(c.empleado)+'</td>'+
+      '<td style="color:'+(c.completo?'var(--positive)':'var(--negative)')+';font-weight:600;">'+(c.completo?'Completo':'Con pendientes')+'</td><td class="num">'+(c.pendientes||0)+'</td><td class="hint" style="max-width:320px;">'+escapeHtml(c.nota||'')+'</td></tr>';
+    if(abierto){
+      fila += '<tr><td colspan="6" style="background:var(--bg);font-size:12.5px;line-height:1.7;">'+(c.items||[]).map(x=>x.ok ? '<span style="color:var(--text-muted);">✓ '+escapeHtml(x.t)+'</span>' : '<span style="color:var(--negative);font-weight:600;">✗ '+escapeHtml(x.t)+' (sin hacer)</span>').join(' &nbsp;·&nbsp; ')+
+        '<div class="hint" style="margin-top:4px;">Guardado el '+escapeHtml(new Date(c.registrado_en).toLocaleString('es-ES',{ timeZone:'Europe/Madrid' }))+'</div></td></tr>';
+    }
+    return fila;
+  }).join('');
+}
+['cierresDesde','cierresHasta','cierresEmpleado','cierresEstado'].forEach(id=>document.getElementById(id).addEventListener('change', renderCierres));
+document.getElementById('cierresRecargarBtn').addEventListener('click', cargarCierres);
+document.querySelector('#tablaCierres tbody').addEventListener('click', e=>{
+  const tr = e.target.closest('tr[data-cierre-id]'); if(!tr) return;
+  const id = tr.getAttribute('data-cierre-id'); if(CIERRES.abiertos.has(id)) CIERRES.abiertos.delete(id); else CIERRES.abiertos.add(id);
+  renderCierres();
+});
+document.getElementById('cierresCsvBtn').addEventListener('click', ()=>{
+  const lista = cierresFiltrados(); if(!lista.length){ toast('No hay cierres que descargar con estos filtros.', true); return; }
+  const q = v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+  const filas = [['Fecha','Hora','Empleado','Estado','Pendientes','Puntos sin hacer','Nota'].map(q).join(';')].concat(lista.map(c=>[c.fecha, cierresHora(c.registrado_en), c.empleado, c.completo?'Completo':'Con pendientes', c.pendientes||0, (c.items||[]).filter(x=>!x.ok).map(x=>x.t).join(' | '), c.nota||''].map(q).join(';')));
+  const blob = new Blob(['﻿'+filas.join('\r\n')], { type:'text/csv;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'cierres-de-local.csv'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+});
+
 /* meses completos transcurridos entre dos fechas (para la acumulación de 2.5 días/mes) */
 function mesesCompletosEntre(fechaInicio, fechaFin){
   const d1 = new Date(fechaInicio+'T00:00:00');
