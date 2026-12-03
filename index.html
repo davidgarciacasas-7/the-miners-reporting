@@ -282,7 +282,7 @@ td.num{font-family:'IBM Plex Mono',monospace;text-align:right;}
     <div class="brand">
       <h1 style="font-size:16px;">The Miners Plaza de España</h1>
       <small>Reporting · Plaza de España</small>
-      <div style="margin-top:6px;font-size:10px;color:var(--text-muted);font-family:'IBM Plex Mono',monospace;">v2026-07-25.342</div>
+      <div style="margin-top:6px;font-size:10px;color:var(--text-muted);font-family:'IBM Plex Mono',monospace;">v2026-07-25.344</div>
     </div>
     <div class="nav-item active" data-tab="ventas"><span class="dot"></span>Ventas</div>
     <div class="nav-item" data-tab="tickets"><span class="dot"></span>Tickets</div>
@@ -597,6 +597,7 @@ td.num{font-family:'IBM Plex Mono',monospace;text-align:right;}
         <p class="hint" id="pnlStatus"></p>
         <div id="pnlHiddenRowsInfo" style="margin-bottom:8px;"></div>
         <div id="pnlHiddenBucketsInfo" style="margin-bottom:8px;"></div>
+        <div id="pnlConfirmarArrastradosBar" class="no-print" style="margin-bottom:8px;"></div>
         <div id="productosVendidosSinCosteAlertPnl"></div>
 
         <div class="card" style="margin-bottom:14px;border:1px solid var(--line);">
@@ -10934,6 +10935,37 @@ function pnlValorManualGuardado(line, bucket){
   solapados.forEach(v=>{ sum += allocateToBucket(v.dateMin, v.dateMax, bucket.dateMin, bucket.dateMax, v.amount); });
   return sum;
 }
+/* Líneas MANUALES (ni automáticas ni recurrentes): si un periodo todavía no tiene ningún
+   valor introducido y es POSTERIOR al último valor manual de esa línea (y no es futuro),
+   se rellena solo con ese último valor. Si el último valor cubría un mes natural completo,
+   se repite tal cual cada mes (el mismo importe, sin variar por tener 30 o 31 días); si
+   cubría cualquier otro rango, se reparte por día. Devuelve null si no aplica. */
+function pnlValorManualArrastrado(line, bucket){
+  if(line.esAuto || line.esRecurrente || line.esTitulo || line.tipoEspecial==='subtotal_outline' || line.tipoEspecial==='subtotal_acumulado') return null;
+  const vals = STATE.pnlValues.filter(v=>v.lineId===line.id);
+  if(vals.length===0) return null;
+  if(vals.some(v=>!(bucket.dateMax<v.dateMin || bucket.dateMin>v.dateMax))) return null; // ya tiene valor
+  if(bucket.dateMin > fechaLocalISO(new Date())) return null; // no se proyecta al futuro
+  let last = vals[0];
+  vals.forEach(v=>{ if(v.dateMax>last.dateMax || (v.dateMax===last.dateMax && v.dateMin>last.dateMin)) last = v; });
+  if(bucket.dateMin <= last.dateMax) return null; // hueco en el pasado: no se rellena
+  const [ly,lm] = last.dateMin.split('-').map(Number);
+  const finMesLast = new Date(ly, lm, 0).getDate();
+  const esMesCompleto = last.dateMin===ly+'-'+String(lm).padStart(2,'0')+'-01' && last.dateMax===ly+'-'+String(lm).padStart(2,'0')+'-'+String(finMesLast).padStart(2,'0');
+  if(esMesCompleto){
+    let [y,m] = bucket.dateMin.split('-').map(Number);
+    const [yf,mf] = bucket.dateMax.split('-').map(Number);
+    let suma = 0;
+    while(y<yf || (y===yf && m<=mf)){
+      const dias = new Date(y, m, 0).getDate();
+      const ini = y+'-'+String(m).padStart(2,'0')+'-01', fin = y+'-'+String(m).padStart(2,'0')+'-'+String(dias).padStart(2,'0');
+      suma += allocateToBucket(ini, fin, bucket.dateMin, bucket.dateMax, last.amount);
+      m++; if(m>12){ m=1; y++; }
+    }
+    return suma;
+  }
+  return allocateToBucket(last.dateMin, last.dateMax, last.dateMin, last.dateMax, last.amount) / daysBetweenInclusive(last.dateMin, last.dateMax) * daysBetweenInclusive(bucket.dateMin, bucket.dateMax);
+}
 function pnlLineValorPrimario(line, bucket, allSalesLines, costHistory, otherCostHistory){
   let valor;
   const manual = line.esAuto ? pnlValorManualGuardado(line, bucket) : null;
@@ -10987,6 +11019,8 @@ function pnlLineValorPrimario(line, bucket, allSalesLines, costHistory, otherCos
     let sum=0;
     STATE.pnlValues.filter(v=>v.lineId===line.id).forEach(v=>{ sum += allocateToBucket(v.dateMin, v.dateMax, bucket.dateMin, bucket.dateMax, v.amount); });
     valor = sum;
+    const arrastrado = pnlValorManualArrastrado(line, bucket);
+    if(arrastrado!==null) valor = arrastrado;
   }
   // Wages ya descuenta las propinas pagadas ella sola, dentro de wagesDesdeCaja(), con
   // el mismo interruptor que usa Caja — este interruptor "antiguo" de PNL (con su propio
@@ -11666,18 +11700,23 @@ async function renderPnl(){
       const colorTexto = vSigno<0 ? 'var(--negative)' : 'var(--positive)';
       if(soloLectura) return '<td class="num" style="color:'+colorTexto+';font-weight:600;">'+pnlFmt(vSigno)+'</td>';
       const esOverrideManual = line.esAuto && pnlValorManualGuardado(line, buckets[bi])!==null;
-      const colorBorde = line.esAuto ? (esOverrideManual?'var(--copper)':'var(--positive)') : 'var(--line)';
+      const esArrastrado = !line.esAuto && pnlValorManualArrastrado(line, buckets[bi])!==null;
+      const colorBorde = line.esAuto ? (esOverrideManual?'var(--copper)':'var(--positive)') : (esArrastrado?'var(--copper)':'var(--line)');
+      const estiloBorde = esArrastrado ? 'dashed' : 'solid';
+      const tituloCelda = esArrastrado ? ' title="Rellenado automáticamente con el último valor manual de esta línea. Escribe un importe para fijar uno propio (un 0 también vale)."' : '';
       const revertirBtn = esOverrideManual ? '<button data-revertir-auto="'+line.id+'|'+bi+'" title="Borrar la corrección manual y volver al valor automático" style="padding:0 4px;font-size:10px;background:none;border:none;color:var(--copper);cursor:pointer;">🔄</button>' : '';
-      return '<td class="num" style="white-space:nowrap;"><input type="number" step="1" value="'+Math.round(vSigno)+'" data-pnl-cell data-line="'+line.id+'" data-bucket="'+bi+'" style="width:80px;background:var(--bg);border:1px solid '+colorBorde+';color:'+colorTexto+';font-weight:600;border-radius:4px;padding:3px 6px;text-align:right;">'+revertirBtn+'</td>';
+      return '<td class="num" style="white-space:nowrap;"><input type="number" step="1" value="'+Math.round(vSigno)+'" data-pnl-cell data-line="'+line.id+'" data-bucket="'+bi+'" '+tituloCelda+' style="width:80px;background:var(--bg);border:1px '+estiloBorde+' '+colorBorde+';color:'+colorTexto+';font-weight:600;border-radius:4px;padding:3px 6px;text-align:right;">'+revertirBtn+'</td>';
     }).join('');
     let tag = '';
     if(esSubtotal) tag = '<span class="hint">calculado</span>';
     else if(line.esAuto) tag = '<span class="hint" title="Se calcula solo, pero puedes corregir cualquier celda a mano (borde naranja = corregido a mano; borde verde = automático)">auto · editable</span>';
     else if(line.esRecurrente) tag = '<a href="#" data-goto-otroscoste="'+line.id+'" style="color:var(--copper);text-decoration:underline;">recurrente · editar</a>';
     const moveBtns = `<button class="btn secondary" data-move-up="${line.id}" title="Mover arriba" style="padding:2px 6px;font-size:10px;">↑</button> <button class="btn secondary" data-move-down="${line.id}" title="Mover abajo" style="padding:2px 6px;font-size:10px;">↓</button>`;
+    const nArrastradosFila = (!line.esAuto && !soloLectura) ? buckets.filter(b=>pnlValorManualArrastrado(line,b)!==null).length : 0;
+    const confirmarFilaBtn = nArrastradosFila>0 ? `<button class="btn" data-confirmar-fila="${line.id}" title="Guardar como valores propios los ${nArrastradosFila} importes en naranja de esta fila" style="padding:2px 6px;font-size:10px;">✓ confirmar ${nArrastradosFila}</button>` : '';
     const copiarBtn = (!soloLectura && buckets.length>1) ? `<button class="btn secondary" data-copiar-fila="${line.id}" title="Copiar el valor de la primera columna visible al resto de esta fila" style="padding:2px 6px;font-size:10px;">→ copiar a toda la fila</button>` : '';
     const recurrenteBtn = (!soloLectura && !line.esAuto) ? `<button class="btn secondary" data-hacer-recurrente="${line.id}" title="Convertir en un coste recurrente (mismo importe todos los meses en adelante, editable luego en Costes → Otros costes)" style="padding:2px 6px;font-size:10px;">🔁 hacer recurrente</button>` : '';
-    const accionesBase = soloLectura ? moveBtns+' <span class="hint">'+tag+'</span>' : moveBtns+` ${copiarBtn} ${recurrenteBtn} ${tag?'<span class="hint">'+tag+'</span>':'<button class=\"btn danger\" data-del-line=\"'+line.id+'\" style=\"padding:2px 6px;font-size:10px;\">✕</button>'}`;
+    const accionesBase = soloLectura ? moveBtns+' <span class="hint">'+tag+'</span>' : moveBtns+` ${confirmarFilaBtn} ${copiarBtn} ${recurrenteBtn} ${tag?'<span class="hint">'+tag+'</span>':'<button class=\"btn danger\" data-del-line=\"'+line.id+'\" style=\"padding:2px 6px;font-size:10px;\">✕</button>'}`;
     const hideBtn = `<button class="btn secondary" data-hide-line="${line.id}" title="Ocultar esta fila (no sale ni en pantalla ni al imprimir)" style="padding:2px 6px;font-size:10px;">🙈</button>`;
     const indent = line.indent||0;
     const indentBtns = `<button class="btn secondary" data-indent-out="${line.id}" title="Quitar sangría" style="padding:2px 6px;font-size:10px;" ${indent<=0?'disabled':''}>←</button> <button class="btn secondary" data-indent-in="${line.id}" title="Sangrar (mover hacia la derecha)" style="padding:2px 6px;font-size:10px;">→</button>`;
@@ -11734,11 +11773,42 @@ async function renderPnl(){
   async function guardarValorPnlCelda(lineId, bucket, amount){
     const solapados = STATE.pnlValues.filter(v=>v.lineId===lineId && !(bucket.dateMax<v.dateMin || bucket.dateMin>v.dateMax));
     for(const v of solapados){ await sbDelete('pnl_values', v.id); STATE.pnlValues = STATE.pnlValues.filter(x=>x.id!==v.id); }
-    if(amount!==0){
+    const lineaGuardada = STATE.pnlLines.find(l=>l.id===lineId);
+    // en líneas manuales un 0 se guarda de verdad (así no se rellena con el último valor);
+    // en las automáticas un 0 sigue significando "volver al cálculo automático"
+    if(amount!==0 || (lineaGuardada && !lineaGuardada.esAuto && !lineaGuardada.esRecurrente)){
       const saved = await sbInsert('pnl_values', { line_id:lineId, date_min:bucket.dateMin, date_max:bucket.dateMax, amount });
       STATE.pnlValues.push({ id:saved.id, lineId:saved.line_id, dateMin:saved.date_min, dateMax:saved.date_max, amount:parseFloat(saved.amount) });
     }
   }
+  // celdas en naranja (rellenadas con el último valor manual): se pueden confirmar de golpe,
+  // todas a la vez o por fila. Se calculan TODOS los importes antes de guardar ninguno.
+  function pendientesArrastrados(soloLineaId){
+    const out = [];
+    lines.forEach(l=>{
+      if(soloLineaId && l.id!==soloLineaId) return;
+      if(l.esAuto || l.esRecurrente || l.esTitulo || l.tipoEspecial==='subtotal_outline' || l.tipoEspecial==='subtotal_acumulado') return;
+      buckets.forEach(b=>{ const v = pnlValorManualArrastrado(l,b); if(v!==null) out.push({lineId:l.id, bucket:b, amount:v}); });
+    });
+    return out;
+  }
+  async function confirmarArrastrados(lista){
+    for(const it of lista) await guardarValorPnlCelda(it.lineId, it.bucket, it.amount);
+    toast(lista.length+' valor'+(lista.length!==1?'es':'')+' confirmado'+(lista.length!==1?'s':'')+' ✓');
+    renderPnl();
+  }
+  const barraConf = document.getElementById('pnlConfirmarArrastradosBar');
+  if(barraConf){
+    const totalPend = pendientesArrastrados().length;
+    barraConf.innerHTML = totalPend>0
+      ? `<span class="hint" style="margin-right:8px;">${totalPend} celda${totalPend!==1?'s':''} en naranja discontinuo rellenada${totalPend!==1?'s':''} con el último valor manual.</span><button class="btn" id="pnlConfirmarArrastradosBtn" style="padding:4px 12px;font-size:12px;">✓ Confirmar todas (${totalPend})</button>`
+      : '';
+    const btnConf = document.getElementById('pnlConfirmarArrastradosBtn');
+    if(btnConf) btnConf.addEventListener('click', ()=>{ btnConf.disabled = true; confirmarArrastrados(pendientesArrastrados()); });
+  }
+  document.querySelectorAll('[data-confirmar-fila]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{ btn.disabled = true; confirmarArrastrados(pendientesArrastrados(btn.getAttribute('data-confirmar-fila'))); });
+  });
   document.querySelectorAll('[data-pnl-cell]').forEach(inp=>{
     inp.addEventListener('change', async ()=>{
       const lineId = inp.getAttribute('data-line');
