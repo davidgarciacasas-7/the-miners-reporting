@@ -282,7 +282,7 @@ td.num{font-family:'IBM Plex Mono',monospace;text-align:right;}
     <div class="brand">
       <h1 style="font-size:16px;">The Miners Plaza de España</h1>
       <small>Reporting · Plaza de España</small>
-      <div style="margin-top:6px;font-size:10px;color:var(--text-muted);font-family:'IBM Plex Mono',monospace;">v2026-07-25.344</div>
+      <div style="margin-top:6px;font-size:10px;color:var(--text-muted);font-family:'IBM Plex Mono',monospace;">v2026-07-25.345</div>
     </div>
     <div class="nav-item active" data-tab="ventas"><span class="dot"></span>Ventas</div>
     <div class="nav-item" data-tab="tickets"><span class="dot"></span>Tickets</div>
@@ -10278,6 +10278,7 @@ document.getElementById('reExportPdfBtn').addEventListener('click', async ()=>{
   const ventasPorBucket = bucketsKpi.map(b=>(resumenKpi[b.label]?.ventas||0)/100);
   const ticketsPorBucket = bucketsKpi.map(b=>resumenKpi[b.label]?.tickets||0);
   let ebitdaPorBucket = bucketsKpi.map(()=>0);
+  let ebitdaDeBucketKpi = ()=>null; // se usa también para el mismo mes del año anterior (YoY)
   try{
     await ensureDefaultPnlLines();
     const linesKpi = [...STATE.pnlLines].sort((a,b)=>a.orden-b.orden);
@@ -10285,23 +10286,40 @@ document.getElementById('reExportPdfBtn').addEventListener('click', async ()=>{
     const costHistoryKpi = buildCostHistoryMap();
     const otherCostHistoryKpi = buildOtherCostHistoryMap();
     const lineaEbitdaKpi = linesKpi.find(l=>!l.esTitulo && l.name.trim().toLowerCase()==='ebitda');
-    ebitdaPorBucket = bucketsKpi.map(b=>{
+    ebitdaDeBucketKpi = (b)=>{
       if(lineaEbitdaKpi) return pnlLineValueForBucket(lineaEbitdaKpi, b, allSalesLinesKpi, costHistoryKpi, otherCostHistoryKpi);
       let ti=0, tc=0;
       linesKpi.filter(l=>!l.esTitulo).forEach(l=>{ const v=pnlLineValueForBucket(l, b, allSalesLinesKpi, costHistoryKpi, otherCostHistoryKpi); if(l.tipo==='ingreso') ti+=v; else tc+=v; });
       return ti-tc;
-    });
+    };
+    ebitdaPorBucket = bucketsKpi.map(b=>ebitdaDeBucketKpi(b));
   }catch(e){ /* si el PNL no está listo por lo que sea, se omite el EBITDA del resumen sin romper el resto */ }
 
   // balance de Caja (ingresos ajustados + gastos, que ya se guardan en negativo) — mismo
   // cálculo exacto que usa el widget "Caja — Balance mensual", mes a mes.
   if(!STATE.caja.storageLoaded) await cajaLoadStorage();
-  const balancePorBucket = bucketsKpi.map(b=>{
+  const balanceDeBucketKpi = (b)=>{
     const monthStr = b.dateMin.slice(0,7);
     const entry = STATE.caja.savedMonths.find(m=>m.month===monthStr);
     if(!entry) return 0;
     return cajaIngresoAjustado(entry.totalIncome, entry.month) + cajaGastoAjustado(entry.totalExpense, entry.month);
-  });
+  };
+  const balancePorBucket = bucketsKpi.map(b=>balanceDeBucketKpi(b));
+  // mismo mes un año antes que el último mes del periodo (para la columna YoY). Solo hay
+  // YoY si ese mes tiene datos de ventas; si no, la columna muestra "Sin datos".
+  let yoyKpi = null;
+  if(bucketsKpi.length>=1){
+    const ultB = bucketsKpi[bucketsKpi.length-1];
+    const [yU,mU] = ultB.label.split('-').map(Number);
+    const yb = monthBucketsInRange((yU-1)+'-'+String(mU).padStart(2,'0')+'-01', (yU-1)+'-'+String(mU).padStart(2,'0')+'-01')[0];
+    const resYoY = calcularResumenEjecutivo([yb]);
+    const ventasY = (resYoY[yb.label]?.ventas||0)/100, ticketsY = resYoY[yb.label]?.tickets||0;
+    if(ventasY>0 || ticketsY>0){
+      const eY = ebitdaDeBucketKpi(yb);
+      const hayCajaY = STATE.caja.savedMonths.some(m=>m.month===yb.label);
+      yoyKpi = { ventas:ventasY, tickets:ticketsY, ebitda:eY, balance:hayCajaY?balanceDeBucketKpi(yb):null, ventasNetas:ventasNetasDelMes({month:yb.label}) };
+    }
+  }
   // ventas netas del POS por mes — se usan como denominador de los % de EBITDA y de Flujo
   // de caja de aquí abajo (distinto de "Ventas brutas totales", que es antes de descuentos)
   const ventasNetasPorBucket = bucketsKpi.map(b => ventasNetasDelMes({month:b.label}));
@@ -10324,13 +10342,13 @@ document.getElementById('reExportPdfBtn').addEventListener('click', async ()=>{
 
   const fmtPct = (v)=>v.toFixed(1)+'%';
   const filasKpi = [
-    { etiqueta:'Ventas brutas totales', fmt:(v)=>eur(Math.round(v*100)), ultimoMes:ventasUltimoMes, mesAnterior:ventasMesAnterior, ultimos3:ventasUltimos3, anteriores3:ventas3Anteriores, total:ventasTotalPeriodo },
-    { etiqueta:'Nº de tickets', fmt:(v)=>String(Math.round(v)), ultimoMes:ticketsUltimoMes, mesAnterior:ticketsMesAnterior, ultimos3:ticketsUltimos3, anteriores3:tickets3Anteriores, total:ticketsTotalPeriodo },
-    { etiqueta:'Ticket medio', fmt:(v)=>eur(Math.round(v*100)), ultimoMes:tm(ventasUltimoMes,ticketsUltimoMes), mesAnterior:tm(ventasMesAnterior,ticketsMesAnterior), ultimos3:tm(ventasUltimos3,ticketsUltimos3), anteriores3:tm(ventas3Anteriores,tickets3Anteriores), total:tm(ventasTotalPeriodo,ticketsTotalPeriodo) },
-    { etiqueta:'Resultado (EBITDA)', fmt:(v)=>eur(Math.round(v*100)), ultimoMes:ebitdaUltimoMes, mesAnterior:ebitdaMesAnterior, ultimos3:ebitdaUltimos3, anteriores3:ebitda3Anteriores, total:ebitdaTotalPeriodo },
-    { etiqueta:'EBITDA (% de ventas netas)', fmt:fmtPct, esPct:true, ultimoMes:pctSobreVentasNetas(ebitdaUltimoMes,ventasNetasUltimoMes), mesAnterior:pctSobreVentasNetas(ebitdaMesAnterior,ventasNetasMesAnterior), ultimos3:pctSobreVentasNetas(ebitdaUltimos3,ventasNetasUltimos3), anteriores3:pctSobreVentasNetas(ebitda3Anteriores,ventasNetas3Anteriores), total:pctSobreVentasNetas(ebitdaTotalPeriodo,ventasNetasTotalPeriodo) },
-    { etiqueta:'Flujo de caja', fmt:(v)=>eur(Math.round(v*100)), ultimoMes:balanceUltimoMes, mesAnterior:balanceMesAnterior, ultimos3:balanceUltimos3, anteriores3:balance3Anteriores, total:balanceTotalPeriodo },
-    { etiqueta:'Flujo de caja (% de Ventas netas)', fmt:fmtPct, esPct:true, ultimoMes:pctSobreVentasNetas(balanceUltimoMes,ventasNetasUltimoMes), mesAnterior:pctSobreVentasNetas(balanceMesAnterior,ventasNetasMesAnterior), ultimos3:pctSobreVentasNetas(balanceUltimos3,ventasNetasUltimos3), anteriores3:pctSobreVentasNetas(balance3Anteriores,ventasNetas3Anteriores), total:pctSobreVentasNetas(balanceTotalPeriodo,ventasNetasTotalPeriodo) },
+    { etiqueta:'Ventas brutas totales', fmt:(v)=>eur(Math.round(v*100)), ultimoMes:ventasUltimoMes, mesAnterior:ventasMesAnterior, ultimos3:ventasUltimos3, anteriores3:ventas3Anteriores, total:ventasTotalPeriodo, yoy:yoyKpi?yoyKpi.ventas:null },
+    { etiqueta:'Nº de tickets', fmt:(v)=>String(Math.round(v)), ultimoMes:ticketsUltimoMes, mesAnterior:ticketsMesAnterior, ultimos3:ticketsUltimos3, anteriores3:tickets3Anteriores, total:ticketsTotalPeriodo, yoy:yoyKpi?yoyKpi.tickets:null },
+    { etiqueta:'Ticket medio', fmt:(v)=>eur(Math.round(v*100)), ultimoMes:tm(ventasUltimoMes,ticketsUltimoMes), mesAnterior:tm(ventasMesAnterior,ticketsMesAnterior), ultimos3:tm(ventasUltimos3,ticketsUltimos3), anteriores3:tm(ventas3Anteriores,tickets3Anteriores), total:tm(ventasTotalPeriodo,ticketsTotalPeriodo), yoy:yoyKpi?tm(yoyKpi.ventas,yoyKpi.tickets):null },
+    { etiqueta:'Resultado (EBITDA)', fmt:(v)=>eur(Math.round(v*100)), ultimoMes:ebitdaUltimoMes, mesAnterior:ebitdaMesAnterior, ultimos3:ebitdaUltimos3, anteriores3:ebitda3Anteriores, total:ebitdaTotalPeriodo, yoy:yoyKpi?yoyKpi.ebitda:null },
+    { etiqueta:'EBITDA (% de ventas netas)', fmt:fmtPct, esPct:true, ultimoMes:pctSobreVentasNetas(ebitdaUltimoMes,ventasNetasUltimoMes), mesAnterior:pctSobreVentasNetas(ebitdaMesAnterior,ventasNetasMesAnterior), ultimos3:pctSobreVentasNetas(ebitdaUltimos3,ventasNetasUltimos3), anteriores3:pctSobreVentasNetas(ebitda3Anteriores,ventasNetas3Anteriores), total:pctSobreVentasNetas(ebitdaTotalPeriodo,ventasNetasTotalPeriodo), yoy:yoyKpi?pctSobreVentasNetas(yoyKpi.ebitda,yoyKpi.ventasNetas):null },
+    { etiqueta:'Flujo de caja', fmt:(v)=>eur(Math.round(v*100)), ultimoMes:balanceUltimoMes, mesAnterior:balanceMesAnterior, ultimos3:balanceUltimos3, anteriores3:balance3Anteriores, total:balanceTotalPeriodo, yoy:yoyKpi?yoyKpi.balance:null },
+    { etiqueta:'Flujo de caja (% de Ventas netas)', fmt:fmtPct, esPct:true, ultimoMes:pctSobreVentasNetas(balanceUltimoMes,ventasNetasUltimoMes), mesAnterior:pctSobreVentasNetas(balanceMesAnterior,ventasNetasMesAnterior), ultimos3:pctSobreVentasNetas(balanceUltimos3,ventasNetasUltimos3), anteriores3:pctSobreVentasNetas(balance3Anteriores,ventasNetas3Anteriores), total:pctSobreVentasNetas(balanceTotalPeriodo,ventasNetasTotalPeriodo), yoy:(yoyKpi&&yoyKpi.balance!==null)?pctSobreVentasNetas(yoyKpi.balance,yoyKpi.ventasNetas):null },
   ];
 
   // helper: diferencia en valor y % entre un periodo y el anterior — null si no hay datos
@@ -10341,11 +10359,11 @@ document.getElementById('reExportPdfBtn').addEventListener('click', async ()=>{
     return { dif, pct: anterior!==0 ? (dif/Math.abs(anterior)*100) : null };
   };
 
-  const colEtiquetaW = 40;
-  const colDatoW = (W-margin*2-colEtiquetaW)/5;
+  const colEtiquetaW = 36;
+  const colDatoW = (W-margin*2-colEtiquetaW)/6;
   const filaAltoKpi = 8.5;
   doc.setFont('helvetica','bold'); doc.setFontSize(7.5); doc.setTextColor(...GRIS);
-  ['Último mes','vs mes anterior','Media últ. 3 meses','vs media 3 meses ant.','Total periodo'].forEach((c,i)=>{
+  ['Último mes','vs mes anterior','Media últ. 3 meses','vs media 3 meses ant.','Total periodo','YoY (mismo mes año ant.)'].forEach((c,i)=>{
     doc.text(c, margin+colEtiquetaW+i*colDatoW+colDatoW-2, y+3, {align:'right'});
   });
   y += 6;
@@ -10383,6 +10401,7 @@ document.getElementById('reExportPdfBtn').addEventListener('click', async ()=>{
     escribirValor(f.ultimos3, 2);
     escribirDiferencia(f.ultimos3, f.anteriores3, 3);
     escribirValor(f.total, 4);
+    escribirDiferencia(f.ultimoMes, f.yoy, 5);
     y += filaAltoKpi;
   });
   y += 8;
