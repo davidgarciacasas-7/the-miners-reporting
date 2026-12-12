@@ -282,7 +282,7 @@ td.num{font-family:'IBM Plex Mono',monospace;text-align:right;}
     <div class="brand">
       <h1 style="font-size:16px;">The Miners Plaza de España</h1>
       <small>Reporting · Plaza de España</small>
-      <div style="margin-top:6px;font-size:10px;color:var(--text-muted);font-family:'IBM Plex Mono',monospace;">v2026-07-25.345</div>
+      <div style="margin-top:6px;font-size:10px;color:var(--text-muted);font-family:'IBM Plex Mono',monospace;">v2026-07-25.346</div>
     </div>
     <div class="nav-item active" data-tab="ventas"><span class="dot"></span>Ventas</div>
     <div class="nav-item" data-tab="tickets"><span class="dot"></span>Tickets</div>
@@ -1576,6 +1576,32 @@ Bowl de acai,Acai,150,g</pre>
           </div>
           <div style="max-height:320px;overflow:auto;">
             <table id="tablaHxHistorico"><thead><tr><th>Fecha</th><th>Empleado</th><th>Horas</th><th>Nota</th><th>Pago</th><th></th></tr></thead><tbody></tbody></table>
+          </div>
+        </div>
+
+        <h3 style="margin:26px 0 10px;">Horas de menos</h3>
+        <div class="card" style="margin-bottom:14px;">
+          <p class="hint" style="margin-bottom:10px;">Cada entrada son horas que el empleado ha hecho <b>de menos</b> respecto a su horario en una fecha concreta. En la tabla de abajo, usa el botón "Pendiente / Compensada" de cada fila para marcar si ya las ha recuperado (o se le han descontado) o no.</p>
+          <div class="subfilter" style="margin-bottom:0;">
+            <select id="hmEmpleado"></select>
+            <input type="date" id="hmFecha">
+            <input type="number" step="0.5" min="0" id="hmHoras" placeholder="Horas" style="width:80px;background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:5px 8px;font-size:12px;">
+            <input type="text" id="hmNota" placeholder="Nota (opcional)" style="flex:1;background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:5px 8px;font-size:12px;">
+            <button class="btn secondary" id="hmAddBtn" style="padding:5px 10px;font-size:12px;">Guardar</button>
+          </div>
+        </div>
+        <div class="section-title">Total por empleado (pendiente de compensar)</div>
+        <div class="card" style="margin-bottom:14px;">
+          <table id="tablaHmTotal"><thead><tr><th>Empleado</th><th>Horas de menos pendientes</th></tr></thead><tbody></tbody></table>
+        </div>
+        <div class="section-title">Histórico de horas de menos</div>
+        <div class="card">
+          <div class="subfilter" style="margin-bottom:10px;">
+            <span class="hint">Filtrar por empleado:</span>
+            <select id="hmHistoricoFiltroEmpleado"><option value="">Todos</option></select>
+          </div>
+          <div style="max-height:320px;overflow:auto;">
+            <table id="tablaHmHistorico"><thead><tr><th>Fecha</th><th>Empleado</th><th>Horas</th><th>Nota</th><th>Estado</th><th></th></tr></thead><tbody></tbody></table>
           </div>
         </div>
       </div>
@@ -3386,8 +3412,8 @@ document.querySelectorAll('.nav-item').forEach(item=>{
       renderStockExistente(true);
     }
     if(item.dataset.tab==='vacaciones'){
-      if((STATE.vacaciones.length===0 && STATE.horasExtras.length===0) || STATE.employees.length===0) loadAndRenderVacaciones();
-      else { poblarSelectEmpleados('vacEmpleado'); poblarSelectEmpleados('hxEmpleado'); renderVacaciones(); renderHorasExtras(); }
+      if((STATE.vacaciones.length===0 && STATE.horasExtras.length===0 && STATE.horasMenos.length===0) || STATE.employees.length===0) loadAndRenderVacaciones();
+      else { poblarSelectEmpleados('vacEmpleado'); poblarSelectEmpleados('hxEmpleado'); poblarSelectEmpleados('hmEmpleado'); renderVacaciones(); renderHorasExtras(); renderHorasMenos(); }
     }
     if(item.dataset.tab==='clientes') renderClientesTendencia();
     if(item.dataset.tab==='productos') renderCategoriaGrupos();
@@ -12750,13 +12776,14 @@ document.getElementById('empAddBtn').addEventListener('click', async ()=>{
    ========================================================= */
 STATE.vacaciones = [];
 STATE.horasExtras = [];
+STATE.horasMenos = [];
 function poblarSelectEmpleados(selectId){
   const sel = document.getElementById(selectId);
   if(!sel) return;
   const actual = sel.value;
   const nombres = STATE.employees.map(e=>e.nombre);
   const vistos = new Set(nombres.map(n=>(n||'').trim().toLowerCase()));
-  [].concat(STATE.vacaciones||[], STATE.horasExtras||[]).forEach(r=>{ const k=(r.empleado||'').trim().toLowerCase(); if(k && !vistos.has(k)){ vistos.add(k); nombres.push(r.empleado); } });
+  [].concat(STATE.vacaciones||[], STATE.horasExtras||[], STATE.horasMenos||[]).forEach(r=>{ const k=(r.empleado||'').trim().toLowerCase(); if(k && !vistos.has(k)){ vistos.add(k); nombres.push(r.empleado); } });
   sel.innerHTML = nombres.map(n=>`<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('') || '<option value="">(sin empleados)</option>';
   if(actual) sel.value = actual;
   if(selectId==='vacEmpleado') renderVacEmpleadosLista();
@@ -12790,14 +12817,15 @@ async function eliminarEmpleadoVacaciones(nombre){
   const filasEmp = STATE.employees.filter(e=>mismo(e.nombre));
   const regVac = STATE.vacaciones.filter(v=>mismo(v.empleado));
   const regHx = STATE.horasExtras.filter(h=>mismo(h.empleado));
+  const regHm = STATE.horasMenos.filter(h=>mismo(h.empleado));
   const horasPendientes = regHx.filter(h=>!h.pagada).reduce((s,h)=>s+h.horas,0);
   let msg = '¿Eliminar a '+nombre+'?';
   if(filasEmp.length) msg += '\n\nSe quita de la lista de empleados (también desaparece del desplegable de la app de mermas).';
-  if(regVac.length || regHx.length) msg += '\n\nTiene '+regVac.length+' registro(s) de vacaciones y '+regHx.length+' de horas extras'+(horasPendientes>0?' — ⚠ con '+horasPendientes+' h SIN PAGAR':'')+'.';
+  if(regVac.length || regHx.length || regHm.length) msg += '\n\nTiene '+regVac.length+' registro(s) de vacaciones y '+regHx.length+' de horas extras'+(horasPendientes>0?' — ⚠ con '+horasPendientes+' h SIN PAGAR':'')+(regHm.length?' y '+regHm.length+' de horas de menos':'')+'.';
   if(!confirm(msg)) return;
   let borrarRegistros = false;
-  if(regVac.length || regHx.length){
-    borrarRegistros = confirm('¿Borrar también sus registros de vacaciones y horas extras?\n\nAceptar = se borran para siempre (no se puede deshacer).\nCancelar = se conservan en los históricos y siguen saliendo en las tablas de saldo.');
+  if(regVac.length || regHx.length || regHm.length){
+    borrarRegistros = confirm('¿Borrar también sus registros de vacaciones, horas extras y horas de menos?\n\nAceptar = se borran para siempre (no se puede deshacer).\nCancelar = se conservan en los históricos y siguen saliendo en las tablas de saldo.');
   }
   try{
     for(const e of filasEmp){ await sbDeleteVerificado('empleados', e.id); }
@@ -12805,14 +12833,18 @@ async function eliminarEmpleadoVacaciones(nombre){
     if(borrarRegistros){
       for(const v of regVac){ await sbDeleteVerificado('vacaciones', v.id); }
       for(const h of regHx){ await sbDeleteVerificado('horas_extras', h.id); }
+      for(const h of regHm){ await sbDeleteVerificado('horas_menos', h.id); }
       STATE.vacaciones = STATE.vacaciones.filter(v=>!mismo(v.empleado));
       STATE.horasExtras = STATE.horasExtras.filter(h=>!mismo(h.empleado));
+      STATE.horasMenos = STATE.horasMenos.filter(h=>!mismo(h.empleado));
     }
     poblarSelectEmpleados('vacEmpleado');
     poblarSelectEmpleados('hxEmpleado');
+    poblarSelectEmpleados('hmEmpleado');
     renderEmpleados();
     renderVacaciones();
     renderHorasExtras();
+    renderHorasMenos();
     toast(nombre+' eliminado'+(borrarRegistros?' junto con sus registros':'')+'.');
   }catch(err){
     // lo que ya se hubiera borrado antes del fallo no se puede recuperar: se recarga la hoja para reflejar el estado real
@@ -12824,6 +12856,7 @@ async function loadAndRenderVacaciones(){
   if(!STATE.employees.length) await cargarEmpleados();
   poblarSelectEmpleados('vacEmpleado');
   poblarSelectEmpleados('hxEmpleado');
+  poblarSelectEmpleados('hmEmpleado');
   try{
     const rowsV = await sbList('vacaciones', 'select=*&order=fecha.desc');
     STATE.vacaciones = rowsV.map(r=>({ id:r.id, empleado:r.empleado, fecha:r.fecha, tipo:r.tipo, dias:parseFloat(r.dias), nota:r.nota }));
@@ -12832,10 +12865,16 @@ async function loadAndRenderVacaciones(){
     const rowsH = await sbList('horas_extras', 'select=*&order=fecha.desc');
     STATE.horasExtras = rowsH.map(r=>({ id:r.id, empleado:r.empleado, fecha:r.fecha, horas:parseFloat(r.horas), nota:r.nota, pagada:!!r.pagada }));
   }catch(e){ toast('No se pudo cargar horas extras: '+e.message, true); STATE.horasExtras=[]; }
+  try{
+    const rowsM = await sbList('horas_menos', 'select=*&order=fecha.desc');
+    STATE.horasMenos = rowsM.map(r=>({ id:r.id, empleado:r.empleado, fecha:r.fecha, horas:parseFloat(r.horas), nota:r.nota, compensada:!!r.compensada }));
+  }catch(e){ toast('No se pudo cargar horas de menos (¿has ejecutado migration_horas_menos.sql en Supabase?): '+e.message, true); STATE.horasMenos=[]; }
   poblarSelectEmpleados('vacEmpleado');
   poblarSelectEmpleados('hxEmpleado');
+  poblarSelectEmpleados('hmEmpleado');
   renderVacaciones();
   renderHorasExtras();
+  renderHorasMenos();
 }
 document.getElementById('vacEmpNuevoBtn').addEventListener('click', async ()=>{
   const nombre = document.getElementById('vacEmpNuevoNombre').value.trim();
@@ -12846,6 +12885,7 @@ document.getElementById('vacEmpNuevoBtn').addEventListener('click', async ()=>{
     document.getElementById('vacEmpNuevoNombre').value='';
     poblarSelectEmpleados('vacEmpleado');
     poblarSelectEmpleados('hxEmpleado');
+    poblarSelectEmpleados('hmEmpleado');
     document.getElementById('vacEmpleado').value = nombre;
     renderEmpleados();
     toast('Empleado añadido.');
@@ -13091,6 +13131,71 @@ document.getElementById('hxAddBtn').addEventListener('click', async ()=>{
     renderHorasExtras();
     toast('Guardado.');
   }catch(e){ toast('Error: '+e.message, true); }
+});
+
+function renderHorasMenos(){
+  const tbodyTotal = document.querySelector('#tablaHmTotal tbody');
+  if(!tbodyTotal) return;
+  const pendientes = {};
+  STATE.horasMenos.forEach(h=>{ if(!h.compensada) pendientes[h.empleado] = (pendientes[h.empleado]||0) + h.horas; });
+  const nombres = Object.keys(pendientes).filter(n=>pendientes[n]>0).sort();
+  tbodyTotal.innerHTML = nombres.map(n=>`<tr><td>${escapeHtml(n)}</td><td class="num" style="color:var(--negative);"><b>${pendientes[n]}</b></td></tr>`).join('')
+    || '<tr><td colspan="2" class="hint">Nada pendiente — todo al día ✓</td></tr>';
+
+  const filtroSel = document.getElementById('hmHistoricoFiltroEmpleado');
+  const empleadosHistorico = [...new Set(STATE.horasMenos.map(h=>h.empleado))].sort();
+  const seleccionActual = filtroSel.value;
+  filtroSel.innerHTML = '<option value="">Todos</option>' + empleadosHistorico.map(n=>`<option value="${escapeHtml(n)}" ${seleccionActual===n?'selected':''}>${escapeHtml(n)}</option>`).join('');
+  const filtroEmpleado = filtroSel.value;
+  const historicoFiltrado = filtroEmpleado ? STATE.horasMenos.filter(h=>h.empleado===filtroEmpleado) : STATE.horasMenos;
+  document.querySelector('#tablaHmHistorico tbody').innerHTML = historicoFiltrado.map(h=>`
+    <tr><td>${h.fecha}</td><td>${escapeHtml(h.empleado)}</td><td class="num">${h.horas}</td><td class="hint">${escapeHtml(h.nota||'')}</td>
+    <td><button class="btn ${h.compensada?'secondary':'danger'}" data-toggle-comp="${h.id}" style="padding:3px 10px;font-size:11px;">${h.compensada?'✓ Compensada':'Pendiente'}</button></td>
+    <td><button class="btn danger" data-del-hm="${h.id}" style="padding:3px 8px;font-size:11px;">✕</button></td></tr>
+  `).join('') || `<tr><td colspan="6" class="hint">${filtroEmpleado?'Sin registros de este empleado.':'Sin registros todavía.'}</td></tr>`;
+
+  if(!filtroSel.dataset.wired){
+    filtroSel.dataset.wired = '1';
+    filtroSel.addEventListener('change', renderHorasMenos);
+  }
+  document.querySelectorAll('[data-toggle-comp]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const id = btn.getAttribute('data-toggle-comp');
+      const h = STATE.horasMenos.find(x=>x.id===id);
+      if(!h) return;
+      const nuevoEstado = !h.compensada;
+      try{
+        await sbUpdate('horas_menos', id, { compensada: nuevoEstado });
+        h.compensada = nuevoEstado;
+        renderHorasMenos();
+      }catch(e){ toast('Error: '+e.message, true); }
+    });
+  });
+  document.querySelectorAll('[data-del-hm]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      if(!confirm('¿Eliminar este registro de horas de menos?')) return;
+      const id = btn.getAttribute('data-del-hm');
+      try{
+        await sbDeleteVerificado('horas_menos', id);
+        STATE.horasMenos = STATE.horasMenos.filter(h=>h.id!==id);
+        renderHorasMenos();
+      }catch(e){ toast('Error: '+e.message, true); }
+    });
+  });
+}
+document.getElementById('hmAddBtn').addEventListener('click', async ()=>{
+  const empleado = document.getElementById('hmEmpleado').value;
+  const fecha = document.getElementById('hmFecha').value;
+  const horas = parseFloat(document.getElementById('hmHoras').value);
+  const nota = document.getElementById('hmNota').value.trim();
+  if(!empleado || !fecha || isNaN(horas) || horas<=0){ toast('Rellena empleado, fecha y horas (en positivo).', true); return; }
+  try{
+    const saved = await sbInsert('horas_menos', { empleado, fecha, horas, nota: nota||null, compensada:false });
+    STATE.horasMenos.unshift({ id:saved.id, empleado:saved.empleado, fecha:saved.fecha, horas:parseFloat(saved.horas), nota:saved.nota, compensada:false });
+    document.getElementById('hmHoras').value=''; document.getElementById('hmNota').value='';
+    renderHorasMenos();
+    toast('Guardado.');
+  }catch(e){ toast('Error: '+e.message+' (¿has ejecutado migration_horas_menos.sql en Supabase?)', true); }
 });
 
 /* =========================================================
